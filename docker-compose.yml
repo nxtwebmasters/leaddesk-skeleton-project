@@ -45,6 +45,13 @@ services:
       STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
       STORAGE_LOCAL_PATH: /app/uploads
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:4200}
+      APP_URL: ${APP_URL:-http://localhost:4200}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-LeadDesk <alerts@leaddesk.local>}
     ports:
       - "${BACKEND_PORT:-4000}:4000"
     volumes:
