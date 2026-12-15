@@ -1,0 +1,93 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: leaddesk-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-leaddesk}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+      POSTGRES_DB: ${DB_NAME:-leaddesk_prod}
+    ports:
+      - "${DB_BIND_IP:-127.0.0.1}:${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-leaddesk} -d ${DB_NAME:-leaddesk_prod}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - leaddesk-network
+
+  backend:
+    image: ghcr.io/${GHCR_OWNER:-nxtwebmasters}/leaddesk-backend:${IMAGE_TAG:-latest}
+    container_name: leaddesk-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${BACKEND_PORT:-4000}
+      DATABASE_URL: postgresql://${DB_USER:-leaddesk}:${DB_PASSWORD:?DB_PASSWORD must be set in .env}@postgres:5432/${DB_NAME:-leaddesk_prod}?schema=public
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET must be set in .env}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET must be set in .env}
+      JWT_ACCESS_EXPIRY: ${JWT_ACCESS_EXPIRY:-15m}
+      JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-30d}
+      INITIAL_OWNER_EMAIL: ${INITIAL_OWNER_EMAIL:-lead@example.com}
+      INITIAL_OWNER_PASSWORD: ${INITIAL_OWNER_PASSWORD:?INITIAL_OWNER_PASSWORD must be set in .env}
+      INITIAL_OWNER_NAME: ${INITIAL_OWNER_NAME:-Team Lead}
+      INITIAL_OWNER_TIMEZONE: ${INITIAL_OWNER_TIMEZONE:-Asia/Karachi}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      STORAGE_LOCAL_PATH: /app/uploads
+      CORS_ORIGIN: ${CORS_ORIGIN:?CORS_ORIGIN must be set in .env}
+      APP_URL: ${APP_URL:?APP_URL must be set in .env}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-LeadDesk <alerts@leaddesk.local>}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+      PR_REVIEW_ENABLE_SANDBOX_TESTS: ${PR_REVIEW_ENABLE_SANDBOX_TESTS:-false}
+      PR_REVIEW_SANDBOX_TIMEOUT_MS: ${PR_REVIEW_SANDBOX_TIMEOUT_MS:-45000}
+      PR_REVIEW_MAX_DIFF_BYTES: ${PR_REVIEW_MAX_DIFF_BYTES:-180000}
+    ports:
+      - "${BACKEND_BIND_IP:-127.0.0.1}:${BACKEND_PORT:-4000}:4000"
+    volumes:
+      - backend_uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - leaddesk-network
+
+  frontend:
+    image: ghcr.io/${GHCR_OWNER:-nxtwebmasters}/leaddesk-frontend:${IMAGE_TAG:-latest}
+    container_name: leaddesk-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - leaddesk-network
+
+networks:
+  leaddesk-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  backend_uploads:
