@@ -1,6 +1,6 @@
-# LeadDesk — Deployment & Infrastructure Skeleton
+# Nxt Work Suite — Deployment & Infrastructure Skeleton
 
-This repository manages multi-container Docker orchestration, environment configurations, and deployment automation for **LeadDesk**.
+This repository manages multi-container Docker orchestration, environment configurations, and deployment automation for **Nxt Work Suite**.
 
 It orchestrates:
 - **`postgres`**: PostgreSQL 15 database container with persistent data volume (`postgres_data`).

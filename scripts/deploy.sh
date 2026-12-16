@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Deploy LeadDesk on an Ubuntu VM.
+# Deploy Nxt Work Suite on an Ubuntu VM.
 # Usage:
 #   ./scripts/deploy.sh          # Production mode (pulls GHCR images via docker-compose.prod.yml)
 #   ./scripts/deploy.sh --local  # Source build mode (builds ../leaddesk-* via docker-compose.yml)
@@ -30,7 +30,7 @@ if [ "$MODE" = "prod" ]; then
   echo "==> Pulling latest production images..."
   docker compose -f docker-compose.prod.yml pull
 
-  echo "==> Starting LeadDesk production stack..."
+  echo "==> Starting Nxt Work Suite production stack..."
   docker compose -f docker-compose.prod.yml up -d --remove-orphans
 
   echo "==> Cleaning up unused images..."
@@ -39,7 +39,7 @@ if [ "$MODE" = "prod" ]; then
   echo "==> Container status:"
   docker compose -f docker-compose.prod.yml ps
 else
-  echo "==> Building and starting LeadDesk local stack..."
+  echo "==> Building and starting Nxt Work Suite local stack..."
   docker compose up -d --build --remove-orphans
 
   echo "==> Container status:"

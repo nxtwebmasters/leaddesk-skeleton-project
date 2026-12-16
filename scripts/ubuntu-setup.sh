@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Bootstrap an Ubuntu 22.04/24.04 VM for LeadDesk Docker deployment.
+# Bootstrap an Ubuntu 22.04/24.04 VM for Nxt Work Suite Docker deployment.
 # Run as a sudo-capable user: bash scripts/ubuntu-setup.sh
 
 echo "==> Updating apt packages and installing prerequisites..."

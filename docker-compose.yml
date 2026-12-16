@@ -49,7 +49,7 @@ services:
       SMTP_SECURE: ${SMTP_SECURE:-false}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
-      SMTP_FROM: ${SMTP_FROM:-LeadDesk <alerts@leaddesk.local>}
+      SMTP_FROM: ${SMTP_FROM:-Nxt Work Suite <alerts@leaddesk.local>}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
       PR_REVIEW_ENABLE_SANDBOX_TESTS: ${PR_REVIEW_ENABLE_SANDBOX_TESTS:-false}
