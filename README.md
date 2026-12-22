@@ -23,6 +23,8 @@ docker compose ps
 
 The backend entrypoint automatically runs Prisma schema sync/migrations and seeding on startup.
 
+To enable calendar OAuth, Web Push, tenant AI/SMTP, and toolchain webhooks, follow **[SAAS_ENABLEMENT.md](SAAS_ENABLEMENT.md)**. Platform keys belong in `.env`; customer tokens belong in the app UI.
+
 ### Local Access Points
 - **Frontend App:** http://localhost:4200
 - **Backend Health:** http://localhost:4000/api/v1/health
@@ -50,7 +52,7 @@ bash scripts/ubuntu-setup.sh
 *(Log out and back in if this was the first time your user was added to the `docker` group.)*
 
 ### Step 3: Configure `.env`
-Edit `.env` and replace every `CHANGE_ME_` value:
+Copy `.env.production.example` to `.env` if setup did not already do so. Edit `.env` and replace every `CHANGE_ME_` value. Full third-party key setup is in **[SAAS_ENABLEMENT.md](SAAS_ENABLEMENT.md)**.
 ```bash
 # Generate strong 256-bit secrets:
 openssl rand -hex 32
