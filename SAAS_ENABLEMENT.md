@@ -2,7 +2,7 @@
 
 Follow this guide to put the required **platform** environment variables in place and to collect every **third-party key or ID** needed to fully enable the product.
 
-Nxt Work Suite is multi-tenant. Deployment `.env` holds operator/platform secrets only. Each customer organization stores its own tokens in the app UI. Do not put GitHub PATs, Jira tokens, Slack webhook URLs, tenant AI keys, or per-org SMTP passwords into `.env`.
+Nxt Work Suite is multi-tenant. Deployment `.env` holds operator/platform boot secrets only. Each customer organization stores SMTP, AI keys, Google/Microsoft Calendar OAuth apps, and toolchain tokens in the app UI. Do not put those values into `.env`.
 
 Public URLs below use `{APP_URL}`. In Docker, Nginx proxies `/api` and `/scim` from the frontend origin, so `{APP_URL}` is the browser URL of the app:
 
@@ -60,6 +60,7 @@ Use a **new** output for each of:
 - `JWT_REFRESH_SECRET`
 - `DB_PASSWORD` (production)
 - `INITIAL_OWNER_PASSWORD` (production)
+- `INITIAL_SUPER_ADMIN_PASSWORD` (production)
 - `ENCRYPTION_MASTER_KEY` (must be 32+ characters; production will not start without it)
 
 On Windows, if `openssl` is unavailable:
@@ -101,6 +102,7 @@ Required to boot production:
 - `DB_PASSWORD`, `DB_NAME`
 - `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`
 - `INITIAL_OWNER_EMAIL`, `INITIAL_OWNER_PASSWORD`
+- `INITIAL_SUPER_ADMIN_EMAIL`, `INITIAL_SUPER_ADMIN_PASSWORD`
 - `ENCRYPTION_MASTER_KEY`
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 
@@ -108,13 +110,11 @@ Required only for the matching feature:
 
 | Feature | Env vars | Third-party source |
 | :--- | :--- | :--- |
-| Google Calendar 2-way sync | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Google Cloud OAuth client |
-| Microsoft 365 Calendar 2-way sync | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID`, `MICROSOFT_REDIRECT_URI` | Microsoft Entra app registration |
 | Browser extension in production | `ALLOWED_EXTENSION_IDS` | Chrome/Edge extension ID |
 | Optional object storage | `STORAGE_DRIVER=minio` plus MinIO endpoint/bucket/keys | Self-hosted MinIO |
-| Optional platform email fallback | `SMTP_*` | Your SMTP provider |
-| Optional platform AI fallback | `GEMINI_API_KEY`, `GEMINI_MODEL` | Google AI Studio |
 | Pull private GHCR images | `GHCR_OWNER`, `IMAGE_TAG` plus `docker login ghcr.io` | GitHub PAT with `read:packages` |
+
+The app boots without Google/Microsoft OAuth, SMTP, or Gemini. Calendar connect, email, and AI stay off until each tenant saves those keys in the UI.
 
 ### B. Tenant UI (each customer / organization admin)
 
@@ -122,19 +122,20 @@ Required only for the matching feature:
 | :--- | :--- |
 | Gemini / OpenAI / Anthropic / Groq / custom AI | `/settings/ai` |
 | Organization SMTP | `/settings/email` |
+| Google / Microsoft Calendar OAuth apps | `/settings/calendar-sync` |
 | GitHub, GitLab, Bitbucket, Jira, Linear, ClickUp, Slack, Teams, OpsTool, Generic REST | `/settings/integrations` |
-| Connect Google or Microsoft calendar | `/settings/calendar-sync` (after platform OAuth apps exist) |
+| Connect Google or Microsoft calendar | `/settings/calendar-sync` (after the org OAuth apps are saved) |
 | SAML SSO and SCIM | `/settings/sso` |
 | Personal Slack/Teams/ntfy/Telegram/Discord/Web Push | `/settings/notifications` |
 | Browser extension token | `/settings/extensions` |
 
-GitHub, Jira, Linear, Slack, and similar tools are **customer tokens**, not platform `CLIENT_ID` environment variables.
+GitHub, Jira, Linear, Slack, SMTP, AI, and Calendar OAuth apps are **tenant credentials**, not deployment environment variables.
 
 ---
 
-## 4. Google Calendar OAuth (platform)
+## 4. Google Calendar OAuth (tenant)
 
-Each end user later clicks **Connect Google** in the app. You create one Google Cloud OAuth app for the whole SaaS.
+Each organization admin creates a Google Cloud OAuth app and saves the client ID/secret at `/settings/calendar-sync`. End users then click **Connect Google**.
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
 2. Enable **Google Calendar API**.
@@ -158,25 +159,12 @@ http://localhost:4200/api/v1/calendar/oauth/callback/google
 https://leaddesk.example.com/api/v1/calendar/oauth/callback/google
 ```
 
-6. Copy the client ID and client secret into `.env`:
-
-```env
-GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=your-google-client-secret
-GOOGLE_REDIRECT_URI={APP_URL}/api/v1/calendar/oauth/callback/google
-```
-
-7. Restart the backend so Compose injects the new values:
-
-```bash
-docker compose up -d --build
-```
-
-8. Sign in, open `/settings/calendar-sync`, and click **Connect Google**. After consent, Google redirects to the backend callback, then the app returns to `/settings/calendar-sync?connected=GOOGLE`.
+6. Sign in as an org admin, open `/settings/calendar-sync`, paste the client ID and client secret, and save.
+7. Users click **Connect Google**. After consent, Google redirects to the backend callback, then the app returns to `/settings/calendar-sync?connected=GOOGLE`.
 
 ---
 
-## 5. Microsoft 365 Calendar OAuth (platform)
+## 5. Microsoft 365 Calendar OAuth (tenant)
 
 1. Open [Microsoft Entra admin center](https://entra.microsoft.com/) → **App registrations** → **New registration**.
 2. Supported account types for a multi-tenant SaaS: **Accounts in any organizational directory and personal Microsoft accounts**.
@@ -193,37 +181,16 @@ docker compose up -d --build
    - `Calendars.ReadWrite`
    - `User.Read`
 7. Grant admin consent if your tenant requires it.
-8. Put the values in `.env`:
+8. Sign in as an org admin, open `/settings/calendar-sync`, paste the client ID, client secret, and tenant ID, then save.
+9. Users connect from the same page.
 
-```env
-MICROSOFT_CLIENT_ID=your-application-client-id
-MICROSOFT_CLIENT_SECRET=your-client-secret-value
-MICROSOFT_TENANT_ID=common
-MICROSOFT_REDIRECT_URI={APP_URL}/api/v1/calendar/oauth/callback/microsoft
-```
-
-Use `MICROSOFT_TENANT_ID=common` so any customer Microsoft 365 tenant can connect. Use a specific tenant GUID only if this deployment is private to one directory.
-
-9. Restart the backend, then connect from `/settings/calendar-sync`.
+Use Microsoft tenant ID `common` so any Microsoft 365 directory can connect. Use a specific tenant GUID only if this organization is private to one directory.
 
 ICS import and the private iCal feed on the same page still work without these OAuth apps.
 
 ---
 
 ## 6. AI providers
-
-### Platform fallback (optional)
-
-Create a key in [Google AI Studio](https://aistudio.google.com/apikey) and set:
-
-```env
-GEMINI_API_KEY=your-gemini-key
-GEMINI_MODEL=gemini-2.5-flash
-```
-
-If a tenant has no saved AI config, the backend can use this fallback.
-
-### Tenant keys (SaaS path)
 
 Each organization admin should:
 
@@ -243,13 +210,7 @@ Where tenants get keys:
 
 ## 7. Email / SMTP
 
-### Platform fallback (optional)
-
-Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM` only if you want a deployment-wide fallback for invites and alerts.
-
-### Tenant SMTP (SaaS path)
-
-Organization admins open `/settings/email`, pick a preset, save credentials, and send a test message.
+Organization admins open `/settings/email`, pick a preset, save credentials, and send a test message. Email stays off until a tenant (or a system-default organization SMTP row) is saved.
 
 Common presets already in the product:
 
@@ -491,24 +452,27 @@ Verification checklist:
 1. `GET {APP_URL}/api/v1/health` or `http://localhost:4000/api/v1/health` returns success.
 2. All three containers are healthy.
 3. Production backend starts only after `ENCRYPTION_MASTER_KEY` and unique VAPID keys are set.
-4. `/settings/ai` **Test Connection** succeeds for the tenant key, or AI features work from the platform Gemini fallback.
+4. `/settings/ai` **Test Connection** succeeds for the tenant key.
 5. `/settings/email` **Send test** succeeds.
-6. `/settings/calendar-sync` **Connect Google** / **Connect Microsoft 365** completes and returns to the settings page.
+6. An org admin saves Google/Microsoft OAuth apps at `/settings/calendar-sync`, then **Connect Google** / **Connect Microsoft 365** completes and returns to the settings page.
 7. Creating a toolchain integration shows both inbound webhook URL and secret; a test delivery from GitHub/GitLab/Jira appears in webhook events.
 8. `/settings/notifications` can subscribe to Web Push.
 9. SAML login uses ACS `{APP_URL}/api/v1/auth/sso/callback`. SCIM provisioning uses `{APP_URL}/scim/v2`.
 
-If Google or Microsoft returns `redirect_uri_mismatch`, the value in `.env` and the value registered in the cloud console are not identical, including `http` vs `https`, port, and trailing path.
+If Google or Microsoft returns `redirect_uri_mismatch`, the URI registered in the cloud console is not identical to `{APP_URL}/api/v1/calendar/oauth/callback/google` or `.../microsoft`, including `http` vs `https`, port, and trailing path.
 
 ---
 
 ## 13. What you still do in the product after deploy
 
-1. Sign in as the bootstrap owner and change the owner password.
-2. Create or confirm the organization.
-3. Invite users or enable SAML/SCIM.
-4. Each org admin completes `/settings/ai`, `/settings/email`, and `/settings/integrations`.
-5. Each user who wants calendar sync connects Google or Microsoft 365.
-6. Each user who wants push/Telegram/ntfy configures `/settings/notifications`.
+1. Sign in as the platform super admin at `/platform`, then open `/platform/settings` to change that password, configure platform SMTP, and optionally enable MFA and platform SAML SSO. Tenant owner invitations use platform SMTP. If mail cannot be sent, the Platform Tenants page shows a copyable invite link.
+2. Sign in as the bootstrap tenant owner and change the owner password.
+3. Create or confirm the organization. Public self-registration still creates a new isolated tenant.
+4. Invite users or enable SAML/SCIM.
+5. Each org admin completes `/settings/ai`, `/settings/email`, `/settings/calendar-sync` OAuth apps, and `/settings/integrations`. Tenant SMTP, AI keys, OAuth secrets, and SCIM tokens stay in the tenant UI.
+6. Each user who wants calendar sync connects Google or Microsoft 365.
+7. Each user who wants push/Telegram/ntfy configures `/settings/notifications`.
 
-That is the full enablement path: platform secrets in `.env`, customer keys in the tenant UI.
+The platform super admin does not open tenant operational data (tasks, notes, PRs, SMTP secrets, AI keys, or OAuth tokens). Platform SMTP is configured at `/platform/settings` and is the deployment-wide fallback. Tenant `OWNER` accounts cannot set that platform mailbox.
+
+That is the full enablement path: platform boot secrets in `.env`, customer keys in the tenant UI.

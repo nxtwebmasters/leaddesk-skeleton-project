@@ -21,9 +21,9 @@ docker compose up -d --build
 docker compose ps
 ```
 
-The backend entrypoint automatically runs Prisma schema sync/migrations and seeding on startup.
+The backend entrypoint automatically syncs the Prisma schema and seeds on startup.
 
-To enable calendar OAuth, Web Push, tenant AI/SMTP, and toolchain webhooks, follow **[SAAS_ENABLEMENT.md](SAAS_ENABLEMENT.md)**. Platform keys belong in `.env`; customer tokens belong in the app UI.
+To enable calendar OAuth, Web Push, tenant AI/SMTP, and toolchain webhooks, follow **[SAAS_ENABLEMENT.md](SAAS_ENABLEMENT.md)**. Deployment `.env` holds boot and platform secrets only. SMTP, Gemini, Google/Microsoft OAuth apps, and customer tokens belong in the tenant UI.
 
 ### Local Access Points
 - **Frontend App:** http://localhost:4200
