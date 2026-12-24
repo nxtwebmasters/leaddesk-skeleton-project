@@ -66,7 +66,9 @@ Use a **new** output for each of:
 On Windows, if `openssl` is unavailable:
 
 ```powershell
--join ((1..32 | ForEach-Object { '{0:x2}' -f (Get-Random -Max 256) }))
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+-join ($bytes | ForEach-Object { '{0:x2}' -f $_ })
 ```
 
 ### Web Push VAPID keys
@@ -87,7 +89,41 @@ Production refuses the built-in default VAPID private key. Local Compose now pas
 
 ### Encryption key warning
 
-Set `ENCRYPTION_MASTER_KEY` **before** anyone saves tenant AI keys, SMTP passwords, integration tokens, or calendar OAuth tokens. Those values are encrypted at rest with this key. If you rotate it later, previously stored secrets cannot be decrypted and must be re-entered in the UI.
+Set `ENCRYPTION_MASTER_KEY` **before** anyone saves tenant AI keys, SMTP passwords, integration tokens, or calendar OAuth tokens. Those values are encrypted at rest with this key. Do not simply replace it later: stored secrets would become unreadable. Follow the steps below instead.
+
+### Replacing the encryption key
+
+Do this after a leak or as part of regular rotation. Users cannot work while the backend is stopped.
+
+1. Back up and stop the backend:
+
+   ```bash
+   ./scripts/backup.sh
+   docker compose -f docker-compose.prod.yml stop backend
+   ```
+
+2. In `.env`, note the old `ENCRYPTION_MASTER_KEY` and set a new one.
+3. Move the stored secrets to the new key. `read -rs` keeps the old key out of the shell history:
+
+   ```bash
+   read -rs PREVIOUS_ENCRYPTION_MASTER_KEY && export PREVIOUS_ENCRYPTION_MASTER_KEY
+   docker compose -f docker-compose.prod.yml run --rm -e PREVIOUS_ENCRYPTION_MASTER_KEY \
+     --entrypoint node backend dist/scripts/rotate-encryption-key.js
+   unset PREVIOUS_ENCRYPTION_MASTER_KEY
+   ```
+
+   If a secret cannot be read, nothing is changed and the script lists it. Values saved before an encryption key was set used `JWT_ACCESS_SECRET`; if that changes too, pass the old one as `PREVIOUS_JWT_ACCESS_SECRET` in the same way. Add `--skip-unreadable` only if you will enter the listed secrets again in the app.
+
+4. Run `./scripts/deploy.sh`.
+
+Compliance exports created before the change can no longer be opened; create them again. Backups made before the change still need the old key.
+
+### Replacing the other secrets
+
+- `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`: change them in `.env` and restart the backend. Everyone must sign in again. Read step 3 above before changing `JWT_ACCESS_SECRET`.
+- `DB_PASSWORD`: PostgreSQL keeps the old password in its data volume. Change it there first with `ALTER USER`, then change `.env`.
+- Owner and super admin passwords: change them in the app. The `.env` values are for the first start.
+- VAPID keys: after a change, users must allow browser notifications again.
 
 ---
 
@@ -106,13 +142,25 @@ Required to boot production:
 - `ENCRYPTION_MASTER_KEY`
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 
+- `IMAGE_TAG`: the release to run, for example `1.0.0`
+
+Security and network settings with safe defaults:
+
+| Env var | Default | Change it when |
+| :--- | :--- | :--- |
+| `REQUIRE_EMAIL_VERIFICATION` | `true` | Set `false` only if the platform cannot send email. New accounts must otherwise confirm their address |
+| `TRUST_PROXY_HOPS` | `1` | Set `2` when a load balancer, CDN or host proxy sits in front of the bundled Nginx |
+| `ALLOW_PRIVATE_URLS` | `false` | Set `true` if Jira, Git, AI or webhook servers use private network addresses |
+| `INTAKE_ALLOW_PRIVATE_HOSTS` | `false` | Same, for intake connectors only |
+| `DB_MEMORY_LIMIT`, `BACKEND_MEMORY_LIMIT`, `FRONTEND_MEMORY_LIMIT` | `2g`, `1536m`, `256m` | Adjust to the size of the VM |
+
 Required only for the matching feature:
 
 | Feature | Env vars | Third-party source |
 | :--- | :--- | :--- |
 | Browser extension in production | `ALLOWED_EXTENSION_IDS` | Chrome/Edge extension ID |
 | Optional object storage | `STORAGE_DRIVER=minio` plus MinIO endpoint/bucket/keys | Self-hosted MinIO |
-| Pull private GHCR images | `GHCR_OWNER`, `IMAGE_TAG` plus `docker login ghcr.io` | GitHub PAT with `read:packages` |
+| Pull private GHCR images | `GHCR_OWNER` plus `docker login ghcr.io` | GitHub PAT with `read:packages` |
 
 The app boots without Google/Microsoft OAuth, SMTP, or Gemini. Calendar connect, email, and AI stay off until each tenant saves those keys in the UI.
 
@@ -386,7 +434,7 @@ Copy the SP Entity ID from the SSO settings page for that organization. Do not u
 
 ### Browser extension
 
-1. Build/load `leaddesk-browser-extension`.
+1. In `leaddesk-browser-extension`, set `APP_API_URL` to the public HTTPS address of the app and run `node scripts/build-manifest.js`. Load or publish the `dist/` folder. The source folder itself only works with `localhost`.
 2. Copy the extension ID from `chrome://extensions`.
 3. In production `.env`, set:
 
@@ -396,6 +444,12 @@ ALLOWED_EXTENSION_IDS=abcdefghijklmnopqrstuvwxyz123456
 
 Comma-separate multiple IDs. Restart the backend.
 4. Each user generates an `ldext_...` token at `/settings/extensions` and pastes the API URL, token, and org ID into the extension.
+
+### Microsoft Teams app
+
+1. In `leaddesk-teams-app`, set `APP_URL` to the public HTTPS address of the app and run `node scripts/build-manifest.js`.
+2. Zip the three files inside `dist/` (not the folder itself).
+3. In Teams, open **Apps → Manage your apps → Upload a custom app**, or publish the zip in the Teams admin center.
 
 ### Web Push
 

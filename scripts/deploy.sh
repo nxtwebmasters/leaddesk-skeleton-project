@@ -27,8 +27,19 @@ if [ "$MODE" = "prod" ]; then
     exit 1
   fi
 
-  echo "==> Pulling latest production images..."
+  echo "==> Pulling the configured production images..."
   docker compose -f docker-compose.prod.yml pull
+
+  # ai_generated_code: migrations run on backend start, so an existing database is always backed up first
+  if [ -n "$(docker compose -f docker-compose.prod.yml ps -q postgres)" ]; then
+    bash "$SCRIPT_DIR/backup.sh"
+  elif docker volume ls -q --filter "label=com.docker.compose.volume=postgres_data" | grep -q .; then
+    echo "==> Starting the existing database for the pre-deploy backup..."
+    docker compose -f docker-compose.prod.yml up -d --wait postgres
+    bash "$SCRIPT_DIR/backup.sh"
+  else
+    echo "==> No existing database found; skipping the pre-deploy backup."
+  fi
 
   echo "==> Starting Nxt Work Suite production stack..."
   docker compose -f docker-compose.prod.yml up -d --remove-orphans
